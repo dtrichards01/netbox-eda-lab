@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | **Document ID** | EDA-INSTALL-FW-001 |
-| **Version** | 1.1 |
+| **Version** | 1.5 |
 | **Document owner** | Darren Richards, Cloud & Enterprise |
 | **Status** | Draft — for security / network team review |
 | **Scope** | Online (non–air-gapped) **install + steady-state operation** of Nokia EDA via `edaadm` + Talos Kubernetes |
-| **Last updated** | 2026-08-21 |
+| **Last updated** | 2026-08-24 |
 
 ---
 
@@ -34,7 +34,7 @@ This document lists **outbound** destinations for installing and **operating** N
 | List | When |
 |------|------|
 | **[§2 Mandatory](#2-mandatory-destinations)** | Install **and** steady-state — approve before go-live |
-| **[§5 Optional](#5-optional-destinations)** | Only if the feature is enabled — still document in the security packet |
+| **[§5 Optional](#5-optional-destinations)** | Only if the feature is enabled. Still list the FQDNs on the firewall/proxy request (they can stay denied until the feature is used) |
 | **Exploratory** | Proxy SSL injection — EDA AppStore — [§8](#8-exploratory--corporate-proxy-ssl-certificate-injection-eda-appstore) |
 
 **Air-gapped alternative:** EDA Assets VM (registry + Git + web server mirror). Mirror catalog, artifacts, and images internally; installer and cluster use the **Assets host** FQDN instead of the public internet. Block public egress. See [§2](#2-mandatory-destinations) scope note.
@@ -98,7 +98,7 @@ spec:
 
 **If blocked:** App Store empty or stale, app installs fail, catalog sync errors in `appstore-server` logs.
 
-**Artifact server:** If `ASVR` restarts without reachability to `github.com` / `objects.githubusercontent.com`, YANG and configured artifacts do not repopulate until egress is restored.
+**Artifact server:** If `ASVR` restarts without reachability to `github.com` / `objects.githubusercontent.com`, YANG and configured artifacts do not repopulate until egress is restored. **Newly added external artifacts** (additional YANG / LLM / schema Artifact CRs that fetch from GitHub) also fail to download until that egress is available.
 
 ### 2.3 Platform Git vs application catalog Git
 
@@ -151,7 +151,7 @@ Some registry stacks redirect layer downloads to **dynamically named** CDN or S3
 
 ## 5. Optional destinations
 
-Approve **only if the feature is enabled**. Keep in the security packet even when initially denied.
+Approve **only if the feature is enabled**. Still include these FQDNs on the firewall/proxy allowlist request. Security can **deny** them at go-live; if the feature is turned on later, the hosts are already reviewed.
 
 ### 5.1 Ask EDA / Natural Language Query
 
@@ -224,7 +224,7 @@ If the corporate proxy performs **SSL/TLS interception** (SSL bump, HTTPS decryp
 ## 8. Exploratory — Corporate proxy SSL certificate injection (EDA AppStore)
 
 > **Status: under investigation / exploratory.**  
-> This section documents a lab-validated workaround. It is **not** a Nokia-supported install procedure. Use only after security review; prefer proxy pass-through or an internal mirror (EDA Assets VM) where possible.
+> This section documents a lab-validated workaround. It is **not** a Nokia-supported install procedure. Use only after security review; prefer an internal mirror (EDA Assets VM / air-gap) or proxy pass-through where possible.
 
 ### 8.1 Problem (generic)
 
@@ -236,7 +236,7 @@ For Nokia EDA online installs and steady-state operation this creates **two sepa
 |-------|----------------------------|---------------------|
 | **Talos / Kubernetes nodes** | Proxy CA added to node trust store (`edaadm`, Talos machine config) | Image pulls via containerd often work once the CA is trusted |
 | **Installer / tools host** | OS or browser trust store includes proxy CA | `edaadm`, `git`, `curl` on the host usually work |
-| **EDA platform pods** (`eda-appstore`, `eda-git`, …) | Default container CA bundle (`/etc/ssl/certs/ca-certificates.crt`) — **does not** include corporate proxy CA unless injected | **Catalog and registry HTTPS clients can fail** even when nodes and the installer host succeed |
+| **EDA platform pods** (`eda-appstore`, `eda-asvr`, `eda-git`, …) | Default container CA bundle (`/etc/ssl/certs/ca-certificates.crt`) — **does not** include corporate proxy CA unless injected | **Catalog Git, Artifact HTTP downloads, and other HTTPS clients can fail** even when nodes and the installer host succeed |
 
 **Reported customer symptom:** EDA core platform installs, but **application catalog sync fails** during or after install (and on periodic refresh in steady-state). Built-in catalogs such as `eda-catalog-builtin-apps` (`https://github.com/nokia-eda/catalog.git`) and lab catalogs (`https://github.com/eda-labs/catalog`) show `CatalogDown` alarms and errors like:
 
@@ -244,7 +244,7 @@ For Nokia EDA online installs and steady-state operation this creates **two sepa
 tls: failed to verify certificate: x509: certificate signed by unknown authority
 ```
 
-**Why EDA internal trust bundles do not fix this:** EDA ships `trust-manager` `Bundle` objects (`eda-internal-trust-bundle`, `eda-api-trust-bundle`, etc.) that aggregate **Nokia/EDA mTLS CAs** for in-cluster communication. These are mounted under paths such as `/var/run/eda/tls/internal/trust/` and are **not** used for outbound GitHub or public registry HTTPS from the AppStore controller.
+**Why EDA internal trust bundles do not fix this:** EDA ships `trust-manager` `Bundle` objects (`eda-internal-trust-bundle`, `eda-api-trust-bundle`, etc.) that aggregate **Nokia/EDA mTLS CAs** for in-cluster communication. These are mounted under paths such as `/var/run/eda/tls/internal/trust/` and are **not** used for outbound GitHub HTTPS from `eda-appstore` (catalog Git) or `eda-asvr` (Artifact HTTP downloads from `schema-profiles` / `llm-embeddings`).
 
 **Built-in EDA options today:**
 
@@ -252,7 +252,7 @@ tls: failed to verify certificate: x509: certificate signed by unknown authority
 |--------|-------|----------|
 | `skipTLSVerify: true` on individual `Catalog` / `Registry` CRs | Per catalog or registry object | Disables TLS verification for that object only; must be set per resource; not a global trust-store solution |
 | Disable SSL inspection at proxy for install window | Network / security policy | Works but is temporary; re-enable breaks sync on next refresh |
-| Trust proxy CA on Talos nodes only | Node OS / containerd | Does **not** propagate to Go HTTPS clients inside `eda-appstore` for Git catalog fetches |
+| Trust proxy CA on Talos nodes only | Node OS / containerd | Does **not** propagate to Go HTTPS clients inside `eda-appstore` (catalog Git) or `eda-asvr` (Artifact downloads) |
 
 There is currently **no documented Nokia EDA API** to register an external corporate CA into the AppStore outbound trust store (unlike Talos node CA configuration).
 
@@ -265,32 +265,39 @@ There is currently **no documented Nokia EDA API** to register an external corpo
 1. WSL host: `curl https://github.com` succeeds — Zscaler CA trusted via Windows/WSL store; certificate subject shows `O=Zscaler Inc.`.
 2. `eda-appstore` pod: catalog reconciler fails fetching `github.com/nokia-eda/catalog.git` with `x509: certificate signed by unknown authority`.
 3. `private-eda-catalog` (already `skipTLSVerify: true`) remained operational.
-4. `eda-git` pod: strict TLS to `github.com` still failed (exit code 60) — **not** addressed by the AppStore-only fix below.
+4. `eda-git` pod: strict TLS to `github.com` still failed (exit code 60). In-cluster Gogs does **not** fetch GitHub; this probe is diagnostic only and is **not** required when platform Git is internal Gogs.
+5. `eda-asvr` pod: on **restart**, Artifact cache is dropped and every GitHub Artifact is re-fetched (`nokia-eda/schema-profiles` YANG zips, `nokia-eda/llm-embeddings` tarballs). All fail `x509: certificate signed by unknown authority` (`HTTPDownloadFailed`). Internal Gogs does **not** replace this path. In-cluster artifacts (initcfg, edaboot certs, bootscript) are unrelated to the GitHub fetch.
 
 **Exploratory fix applied (lab only):**
 
 1. Extract the corporate (Zscaler) intermediate and root certificates from the live TLS chain presented to `github.com:443` (or import the customer’s exported proxy CA PEM — preferred for production).
 2. Merge those certificates with the `eda-appstore` pod’s existing system CA bundle (`/etc/ssl/certs/ca-certificates.crt`).
 3. Store the merged bundle in ConfigMap `eda-external-proxy-trust-bundle` in namespace `eda-system`.
-4. Patch Deployment `eda-appstore` to mount the bundle and set:
+4. Patch Deployments **`eda-appstore` and `eda-asvr`** to mount the bundle and set:
    - `SSL_CERT_FILE=/etc/ssl/certs/external-proxy-trust.pem`
    - `GIT_SSL_CAINFO=/etc/ssl/certs/external-proxy-trust.pem`
-5. Roll out the deployment and trigger catalog refresh (`kubectl annotate catalog … refresh-ts=…`).
+5. Roll out both deployments, trigger catalog refresh (`kubectl annotate catalog … refresh-ts=…`), and confirm `eda-asvr` logs no longer show `unknown authority` on Artifact HTTP downloads.
 
 **Result after patch:** `eda-catalog-builtin-apps`, `eda-lab-catalog`, and `cnpi-eda-apps-catalog` returned to `operational: true` with `skipTLSVerify: false`. `ghcr.io` TLS verification from the patched pod also succeeded in lab (Zscaler may bypass some registry domains depending on policy).
 
 **Post-fix validation (2026-08-21):** Application installation from the EDA AppStore was re-tested with Zscaler enabled and completed successfully after the `eda-appstore` trust-bundle patch — confirming the workaround covers the install path, not catalog sync alone.
 
-**Laptop reboot (2026-08-22):** ConfigMap `eda-external-proxy-trust-bundle` **survived**. The `eda-appstore` Deployment was **reconciled back to stock** (no `SSL_CERT_FILE` / `GIT_SSL_CAINFO` / volume). Catalogs `eda-catalog-builtin-apps` and `eda-lab-catalog` returned to `x509: certificate signed by unknown authority`. Re-run `eda-mcp-client/scripts/fix_eda_proxy_ca_trust.sh` — do not set `skipTLSVerify` on builtin catalogs. After re-patch, both catalogs `operational: true`.
+**Restart test (2026-08-22):** After a cluster / platform restart (lab: kind restart following a laptop reboot), ConfigMap `eda-external-proxy-trust-bundle` **survived**. The `eda-appstore` Deployment was **reconciled back to stock** (no `SSL_CERT_FILE` / `GIT_SSL_CAINFO` / volume). Catalogs `eda-catalog-builtin-apps` and `eda-lab-catalog` returned to `x509: certificate signed by unknown authority`. Re-run `eda-mcp-client/scripts/fix_eda_proxy_ca_trust.sh` — do not set `skipTLSVerify` on builtin catalogs. After re-patch, both catalogs `operational: true`.
 
-A reference script used in lab: `eda-mcp-client/scripts/fix_eda_proxy_ca_trust.sh` (auto-extracts Zscaler chain from GitHub; replace with customer-supplied CA for real deployments).
+**ASVR pod restart (2026-08-24):** `eda-asvr` was **not** in the original AppStore-only patch. Restarting it dropped the Artifact download cache; GitHub YANG/LLM/schema Artifacts all failed `HTTPDownloadFailed` / `x509`. Newly added GitHub Artifact CRs fail the same way until egress and the CA patch are in place. Script now patches `eda-asvr` as well. Same restart caveat: the Deployment patch is lost on reconcile; re-run the script.
+
+**NQL / Ask EDA (2026-08-27):** Same x509 on `eda-api` (OpenAI embeddings) and `eda-ai-engine` (provider pings). Script default targets now include those two Deployments.
+
+**Discord ClusterNotifier (2026-08-28):** `eda-notifier` is a **derived App**. Patching its Deployment with `SSL_CERT_FILE` is reverted in ~3 minutes. Lab workaround: (1) ConfigMap `eda-zscaler-shadow-ca` labeled `eda.nokia.com/shadow-ca=internal` (trust-manager merges into `eda-internal-trust-bundle`); (2) mutating webhook `eda-zscaler-trust-webhook` injects the merged mozilla+Zscaler bundle on **pod CREATE** (pod label `eda.nokia.com/app=eda-notifier`). Confirmed working with Zscaler Internet Security on. Sources: `eda-mcp-client/scripts/zscaler-notifier-trust/` (copy in `netbox-eda-lab/scripts/zscaler-notifier-trust/`). ClusterProvider has no skip-TLS field. Do not put Discord webhook URLs in this document.
+
+A reference script used in lab: `eda-mcp-client/scripts/fix_eda_proxy_ca_trust.sh` (auto-extracts Zscaler chain from GitHub; replace with customer-supplied CA for real deployments). After reboot it also re-applies the notifier shadow CA + webhook.
 
 ### 8.3 Known limitations of this approach
 
 | # | Limitation |
 |---|------------|
 | 1 | **Not Nokia-supported** — manual Deployment patch; may be **overwritten** by EDA platform upgrade or Helm reconcile. |
-| 2 | **`eda-appstore` only** — other pods (`eda-git`, app install jobs, init containers) still use the default CA store unless patched separately. |
+| 2 | **Core Deployments vs derived Apps** — script patches `eda-appstore`, `eda-asvr`, `eda-api`, `eda-ai-engine`. Derived Apps (e.g. **`eda-notifier`**) cannot keep a Deployment env patch; Discord uses a mutating webhook instead. Other pods (`eda-git`, app install jobs) still use the default CA store unless handled separately. Internal Gogs does not need GitHub TLS; **ASVR does** for GitHub Artifact URLs. |
 | 3 | **Node image pulls unchanged** — containerd/CRI-O on Talos nodes still require proxy CA in **node** trust config ([§7](#7-tls-inspection)); this fix does not replace that. |
 | 4 | **Per-proxy CA management** — each customer must supply the correct root/intermediate PEM; auto-extraction from a live URL is lab-only and fragile if the proxy presents different chains per destination. |
 | 5 | **Certificate rotation** — if the proxy vendor rotates CA material, the ConfigMap must be updated and pods restarted. |
@@ -300,10 +307,10 @@ A reference script used in lab: `eda-mcp-client/scripts/fix_eda_proxy_ca_trust.s
 
 ### 8.4 Recommended order of mitigation (for change requests)
 
-1. **Preferred:** Proxy **pass-through** (no SSL inspection) for mandatory FQDNs in [§2](#2-mandatory-destinations).
-2. **Alternative:** Internal mirror — EDA Assets VM / air-gap bundles (no outbound GitHub or registry from cluster).
+1. **Preferred:** Internal mirror / **air-gap** — EDA Assets VM (no outbound GitHub or registry from cluster).
+2. **Alternative:** Proxy **pass-through** (no SSL inspection) for mandatory FQDNs in [§2](#2-mandatory-destinations).
 3. **Operational workaround:** Temporary disable SSL inspection during install window (customer-reported; not persistent).
-4. **Exploratory (this section):** Inject corporate CA into `eda-appstore` via merged bundle + `SSL_CERT_FILE` / `GIT_SSL_CAINFO`.
+4. **Exploratory (this section):** Inject corporate CA into `eda-appstore`, `eda-asvr`, `eda-api`, and `eda-ai-engine` via merged bundle + `SSL_CERT_FILE` / `GIT_SSL_CAINFO`. Derived Apps (Discord notifier) need a Pod mutating webhook, not a Deployment patch.
 5. **Last resort per resource:** `skipTLSVerify: true` on specific `Catalog` / `Registry` CRs (accepts any certificate; use only with security approval).
 
 ---
@@ -315,3 +322,7 @@ A reference script used in lab: `eda-mcp-client/scripts/fix_eda_proxy_ca_trust.s
 | 1.0 | 2026-07-21 | Darren Richards, Cloud & Enterprise | Initial released version — mandatory and optional egress allowlists for online EDA install and steady-state operation |
 | 1.1 | 2026-08-21 | Darren Richards, Cloud & Enterprise | §8 exploratory — corporate proxy SSL injection; EDA AppStore catalog/registry; Zscaler lab workaround, app install re-validated, limitations |
 | 1.2 | 2026-08-22 | Darren Richards, Cloud & Enterprise | §8.2 laptop reboot — ConfigMap persists, Deployment patch lost; re-run `fix_eda_proxy_ca_trust.sh` |
+| 1.3 | 2026-08-24 | Darren Richards, Cloud & Enterprise | §8.2/8.3 — `eda-asvr` GitHub Artifact re-fetch fails x509 on pod restart; script now patches AppStore **and** ASVR |
+| 1.4 | 2026-08-24 | Darren Richards, Cloud & Enterprise | Review comments: new GitHub Artifacts also fail without egress; air-gap first then proxy pass-through; restart test (not laptop reboot) |
+| 1.5 | 2026-08-24 | Darren Richards, Cloud & Enterprise | Replace “security packet” with firewall/proxy allowlist request wording |
+| 1.6 | 2026-08-28 | Darren Richards, Cloud & Enterprise | §8.2/8.3 — NQL/Ask EDA targets; Discord derived App needs webhook not Deployment patch |

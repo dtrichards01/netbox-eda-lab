@@ -1,0 +1,16 @@
+---
+description: EDA egress firewall Word master — do not edit unless Darren explicitly approves
+alwaysApply: true
+---
+
+# EDA egress firewall — Word master
+
+**Master (canonical, going forward):** `docs/EDA-Install-Egress-Firewall-Requirements v1-shared.docx`
+
+Do **not** edit, overwrite, regenerate, pandoc into, copy over, or “sync” that file unless **Darren Richards explicitly approves** the change in the current conversation.
+
+- `docs/EDA-Install-Egress-Firewall-Requirements.md` is **not** the master.
+- `docs/EDA-Install-Egress-Firewall-Requirements.docx` and `Documents/EDA-Install-Egress-Firewall-Requirements.docx` are lab/export copies, not the shared master.
+- Do **not** run `scripts/md-to-word-egress.sh` against the v1-shared file. Do not run that script at all unless Darren explicitly asks to regenerate a **non-master** copy.
+
+If egress-firewall wording needs to change: propose the edit, wait for approval, then change **only** the approved file.
