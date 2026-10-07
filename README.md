@@ -15,8 +15,9 @@ Private lab workspace for Nokia EDA + NetBox integration (same layout as `eda-dc
 
 | Path | Description |
 |------|-------------|
-| `docs/NetBox-EDA-Technical-Documentation.md` | Technical design guide (**v2.2.1 draft**) — synced from Word v2 |
-| `docs/NetBox-EDA-Technical-Documentation-v2.docx` | **Word master** (canonical — edit here first) |
+| `docs/NetBox-EDA-Technical-Documentation-public-v1.1.docx` | **Master** — audited public summary. Never regenerate or overwrite; other docs follow it |
+| `docs/NetBox-EDA-Technical-Documentation.md` | Full technical guide (**v2.3 draft**) — aligned to the public v1.1 master |
+| `docs/NetBox-EDA-Technical-Documentation-v2.docx` | Full guide in Word — generated from the markdown |
 | `docs/NetBox-EDA-Technical-Documentation.docx` | Word export (copy of v2) |
 | `docs/NetBox-EDA-Technical-Documentation-v1.docx` | Previous Word export (superseded by v2) |
 | `docs/CHANGELOG.md` | Document revision history |
@@ -37,8 +38,8 @@ Private lab workspace for Nokia EDA + NetBox integration (same layout as `eda-dc
 
 | Task | Command |
 |------|---------|
-| Edit document | Open `docs/NetBox-EDA-Technical-Documentation-v2.docx` (Word master) |
-| Markdown → Word (optional regen) | `bash scripts/md-to-word.sh` — overwrites v2 only when markdown was edited |
+| Edit master | Open `docs/NetBox-EDA-Technical-Documentation-public-v1.1.docx` in Word (author only) |
+| Edit full guide | Edit the markdown, then `bash scripts/md-to-word.sh` (rewrites v2 and the export; never touches public v1.1) |
 | Push doc to GitHub repos | `bash scripts/sync-doc-to-repos.sh` |
 | Sanitize public repo copy | `bash scripts/publish-netbox-eda-repos.sh` |
 

@@ -6,8 +6,9 @@ set -euo pipefail
 LAB_ROOT=/mnt/c/Users/darrenri/Documents/netbox-eda-lab
 PUBLIC_ROOT=/mnt/c/Users/darrenri/netbox-eda-integration
 DOC="$LAB_ROOT/docs/NetBox-EDA-Technical-Documentation.md"
-PUBLIC_DOC_BASE=NetBox-EDA-Technical-Documentation-public-v1
+PUBLIC_DOC_BASE=NetBox-EDA-Technical-Documentation-public-v1.1
 PUBLIC_DOC_DOCX="$LAB_ROOT/docs/${PUBLIC_DOC_BASE}.docx"
+SUPERSEDED_PUBLIC_BASES=(NetBox-EDA-Technical-Documentation-public-v1)
 TMP_PUBLIC_MD=$(mktemp)
 
 ESSENTIAL_SCRIPTS=(
@@ -68,6 +69,9 @@ if [[ -f "$PUBLIC_DOC_DOCX" ]]; then
   else
     echo "WARNING: pandoc not found — shipped the .docx but could not refresh ${PUBLIC_DOC_BASE}.md" >&2
   fi
+  for old in "${SUPERSEDED_PUBLIC_BASES[@]}"; do
+    rm -f "$PUBLIC_ROOT/docs/${old}.docx" "$PUBLIC_ROOT/docs/${old}.md"
+  done
 else
   echo "WARNING: $PUBLIC_DOC_DOCX not found — public summary not published" >&2
 fi
